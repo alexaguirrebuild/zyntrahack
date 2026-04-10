@@ -42,7 +42,7 @@ export interface ParticipantData {
 export class DataAgent {
   private static instance: DataAgent;
   private cache: Map<string, ParticipantData> = new Map();
-  private dataRoot = 'd:/HARVARD/zyntrahack/data/raw/demo/';
+  private dataRoot = path.resolve(process.cwd(), 'data/raw/demo');
 
   private constructor() {}
 

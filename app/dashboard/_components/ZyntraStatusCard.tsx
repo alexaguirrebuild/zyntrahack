@@ -101,17 +101,17 @@ export function ZyntraStatusCard({
   return (
     <div
       id="zyntra-status-card"
-      className="rounded-[2.5rem] bg-white border border-slate-100 shadow-[0_24px_60px_rgba(0,0,0,0.06)] transition-all duration-500 overflow-hidden"
+      className="rounded-[1.5rem] sm:rounded-[2.5rem] bg-white border border-slate-100 shadow-[0_24px_60px_rgba(0,0,0,0.06)] transition-all duration-500 overflow-hidden"
     >
       {/* ── Top colored accent strip ── */}
       <div className={`h-1.5 w-full ${cfg.dot} opacity-60`} />
 
-      <div className="p-8 pb-7">
+      <div className="p-5 sm:p-8 pb-5 sm:pb-7">
 
         {/* ── BLOCK 1 · Glucose value (LARGEST element) ── */}
         <div className="flex items-end justify-between mb-6">
           <div>
-            <div className={`text-[72px] font-black leading-none tracking-tighter ${cfg.glucoseColor}`}>
+            <div className={`text-[52px] sm:text-[72px] font-black leading-none tracking-tighter ${cfg.glucoseColor}`}>
               {glucose?.value ?? "—"}
             </div>
             <div className="text-slate-400 text-sm font-bold uppercase tracking-widest mt-1">
@@ -134,10 +134,10 @@ export function ZyntraStatusCard({
 
         {/* ── BLOCK 2 · Primary human sentence ── */}
         <div className="mb-6">
-          <h2 className="text-2xl font-black text-slate-900 leading-tight tracking-tight mb-1">
+          <h2 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight tracking-tight mb-1">
             {output.primaryMessage}
           </h2>
-          <p className="text-slate-400 text-[15px] font-medium">
+          <p className="text-slate-400 text-[13px] sm:text-[15px] font-medium">
             {output.secondaryMessage}
           </p>
         </div>
@@ -157,9 +157,9 @@ export function ZyntraStatusCard({
         )}
 
         {/* ── BLOCK 4 · Coach action (with speaker) ── */}
-        <div className={`p-5 rounded-[1.75rem] border ${cfg.accentBg} ${cfg.accentBorder} mb-6`}>
+        <div className={`p-4 sm:p-5 rounded-[1.25rem] sm:rounded-[1.75rem] border ${cfg.accentBg} ${cfg.accentBorder} mb-4 sm:mb-6`}>
           <div className="flex items-center justify-between gap-4">
-            <p className={`text-[16px] font-black leading-snug flex-1 ${cfg.accent}`}>
+            <p className={`text-[14px] sm:text-[16px] font-black leading-snug flex-1 ${cfg.accent}`}>
               {output.coachMessage}
             </p>
             <button

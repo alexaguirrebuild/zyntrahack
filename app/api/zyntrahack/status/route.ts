@@ -7,10 +7,10 @@ import { CoachAgent } from '@/server/zyntra/hack/CoachAgent';
 // These are verified data points from Participant 2302's CSV files.
 // 'unstable' is a window where glucose moved significantly without hitting extremes.
 const DEMO_SCENARIOS: Record<string, string> = {
-  high:     '2023-09-04T04:46:00', // ~203 mg/dL  → HIGH scenario
-  low:      '2023-09-09T14:18:00', // ~57  mg/dL  → LOW scenario
-  unstable: '2023-09-07T10:00:00', // mid-range but rapid movement → UNSTABLE
-  stable:   '2023-09-09T03:00:00', // ~113 mg/dL  → STABLE scenario
+  high:     '2023-04-09T02:46:00.000Z', // CSV 04/09/2023 04:46 → JS April 9 → ~199 mg/dL
+  low:      '2023-09-09T12:18:00.000Z', // CSV 09/09/2023 14:18 → JS Sep 9  → ~57 mg/dL
+  unstable: '2023-07-09T08:00:00.000Z', // CSV 07/09/2023 10:00 → JS Jul 9  → mid-range swings
+  stable:   '2023-09-09T01:00:00.000Z', // CSV 09/09/2023 03:00 → JS Sep 9  → ~113 mg/dL
 };
 
 export async function GET(req: NextRequest) {

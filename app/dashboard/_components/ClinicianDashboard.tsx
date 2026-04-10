@@ -1,438 +1,344 @@
 "use client";
 
 import { useSession, signOut } from "next-auth/react";
-import { useState, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useState, useMemo } from "react";
+import {
+  ShieldAlert,
+  Activity,
+  Shield,
+  ChevronRight,
+  LogOut,
+  Users,
+  TrendingUp,
+  TrendingDown,
+  Minus,
+} from "lucide-react";
+import { AreaChart, Area, ResponsiveContainer } from "recharts";
 
-export interface Driver {
-    feature: string;
-    contribution: number;
-    direction: "up" | "down";
+import {
+  CLINICIAN_SUMMARY,
+  TRIAGE_PATIENTS,
+  type TriagePatient,
+  type RiskLevel,
+} from "../_lib/mockManchesterData";
+
+import { PatientTriageOverlay } from "./PatientTriageOverlay";
+
+/* ─── Risk Level Config ─────────────────────────────────────────────── */
+
+const RISK_CONFIG: Record<RiskLevel, { bg: string; text: string; border: string; dot: string; label: string }> = {
+  critical: {
+    bg: "bg-rose-50",
+    text: "text-rose-700",
+    border: "border-rose-200",
+    dot: "bg-rose-500",
+    label: "CRÍTICO",
+  },
+  high: {
+    bg: "bg-amber-50",
+    text: "text-amber-700",
+    border: "border-amber-200",
+    dot: "bg-amber-500",
+    label: "ALTO",
+  },
+  moderate: {
+    bg: "bg-sky-50",
+    text: "text-sky-700",
+    border: "border-sky-200",
+    dot: "bg-sky-500",
+    label: "MODERADO",
+  },
+  stable: {
+    bg: "bg-emerald-50",
+    text: "text-emerald-700",
+    border: "border-emerald-200",
+    dot: "bg-emerald-500",
+    label: "ESTABLE",
+  },
+};
+
+/* ─── Trend Icon ────────────────────────────────────────────────── */
+
+function TrendIcon({ trend }: { trend: string }) {
+  if (trend === "rising") return <TrendingUp className="w-4 h-4 text-amber-500" />;
+  if (trend === "falling") return <TrendingDown className="w-4 h-4 text-orange-500" />;
+  return <Minus className="w-4 h-4 text-emerald-500" />;
 }
 
-export interface RiskScoreItem {
-    id?: string;
-    horizonHrs: number;
-    score: number;
-    level: "low" | "medium" | "high";
-    explanation: string;
-    confidence?: number;
-    featuresUsed?: string[];
-    modelVersion?: string;
+/* ─── Sparkline ──────────────────────────────────────────────────── */
+
+function TriageSparkline({ data, level }: { data: number[]; level: RiskLevel }) {
+  const color =
+    level === "critical" ? "#e11d48" :
+    level === "high" ? "#d97706" :
+    level === "moderate" ? "#0284c7" :
+    "#10b981";
+  const chartData = data.map((v, i) => ({ i, v }));
+  return (
+    <div className="w-20 h-8 sm:w-24 sm:h-10">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={chartData} margin={{ top: 2, right: 0, left: 0, bottom: 2 }}>
+          <defs>
+            <linearGradient id={`triage-spark-${level}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={0.3} />
+              <stop offset="100%" stopColor={color} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <Area
+            type="monotone"
+            dataKey="v"
+            stroke={color}
+            strokeWidth={1.5}
+            fill={`url(#triage-spark-${level})`}
+            dot={false}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
 }
 
-export interface MLPayload {
-    ok: boolean;
-    usedModel: "ml" | "zscore";
-    pci?: number;
-    global_24?: number;
-    global_72?: number;
-    p_hyper_24?: number;
-    p_hyper_72?: number;
-    p_hypo_12?: number;
-    p_hypo_24?: number;
-    p_instability_24?: number;
-    p_instability_72?: number;
-    needs_human_review?: boolean;
-    warning?: string;
-    drivers?: {
-        hyper_24: Driver[];
-        hypo_12: Driver[];
-        instability_24: Driver[];
-    };
-    riskScores?: RiskScoreItem[];
+/* ─── Stat Card ──────────────────────────────────────────────────── */
+
+function HUDCard({
+  label,
+  value,
+  icon,
+  accent,
+  subtitle,
+}: {
+  label: string;
+  value: string | number;
+  icon: React.ReactNode;
+  accent: string;
+  subtitle?: string;
+}) {
+  return (
+    <div className="bg-white rounded-2xl border border-slate-100 p-4 sm:p-5 shadow-sm hover:shadow-md transition-shadow">
+      <div className="flex items-center gap-3 mb-2 sm:mb-3">
+        <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center ${accent}`}>
+          {icon}
+        </div>
+        <span className="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-widest leading-tight">
+          {label}
+        </span>
+      </div>
+      <p className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">{value}</p>
+      {subtitle && (
+        <p className="text-[10px] sm:text-xs text-slate-400 font-medium mt-1">{subtitle}</p>
+      )}
+    </div>
+  );
 }
+
+/* ─── Risk Badge ─────────────────────────────────────────────────── */
+
+function RiskBadge({ level, score }: { level: RiskLevel; score: number }) {
+  const cfg = RISK_CONFIG[level];
+  return (
+    <div
+      className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-black ${cfg.bg} ${cfg.text} border ${cfg.border}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot} ${level === "critical" ? "animate-pulse" : ""}`} />
+      {score}
+    </div>
+  );
+}
+
+/* ═══ MAIN COMPONENT ═════════════════════════════════════════════════ */
 
 export function ClinicianDashboard() {
-    const { data: session } = useSession();
-    const router = useRouter();
-    const searchParams = useSearchParams();
-    const [patientId, setPatientId] = useState("");
-    const [payload, setPayload] = useState<MLPayload | null>(null);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState("");
+  const { data: session } = useSession();
+  const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
 
-    const [isSyncingFitbit, setIsSyncingFitbit] = useState(false);
-    const [isSyncingLibre, setIsSyncingLibre] = useState(false);
-    const [syncMessage, setSyncMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const sortedPatients = useMemo(
+    () => [...TRIAGE_PATIENTS].sort((a, b) => b.predictiveRisk.score - a.predictiveRisk.score),
+    []
+  );
 
-    useEffect(() => {
-        if (searchParams?.get("fitbit") === "connected") {
-            setSyncMessage({ type: "success", text: "Fitbit account connected successfully!" });
-            router.replace("/dashboard", { scroll: false });
-        }
-    }, [searchParams, router]);
+  const selectedPatient = useMemo(
+    () => sortedPatients.find((p) => p.id === selectedPatientId) ?? null,
+    [selectedPatientId, sortedPatients]
+  );
 
-    async function fetchRisk() {
-        if (!patientId.trim()) return;
-        setLoading(true);
-        setError("");
-        setPayload(null);
-        setSyncMessage(null);
+  const summary = CLINICIAN_SUMMARY;
 
-        try {
-            const res = await fetch("/app-api/risk", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ patientId }),
-            });
+  return (
+    <>
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-50 text-slate-900 font-sans">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-8 pb-8 sm:pb-12">
 
-            const data = await res.json();
-            if (!res.ok) {
-                setError(data.error || "Request failed");
-            } else {
-                setPayload(data);
-            }
-        } catch {
-            setError("Network error");
-        } finally {
-            setLoading(false);
-        }
-    }
-
-    async function handleSyncFitbit() {
-        if (!patientId.trim()) return;
-        setIsSyncingFitbit(true);
-        setSyncMessage(null);
-        try {
-            const res = await fetch("/app-api/integrations/fitbit/sync", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                credentials: "include",
-                body: JSON.stringify({ patientId }),
-            });
-            const data = await res.json();
-            if (res.ok) {
-                setSyncMessage({ type: "success", text: "Fitbit synced successfully" });
-            } else {
-                setSyncMessage({ type: "error", text: `Sync failed: ${data.error || "Unknown error"}` });
-            }
-        } catch (err) {
-            setSyncMessage({ type: "error", text: "Sync failed: Network error" });
-        } finally {
-            setIsSyncingFitbit(false);
-        }
-    }
-
-    async function handleSyncLibre() {
-        if (!patientId.trim()) return;
-        setIsSyncingLibre(true);
-        setSyncMessage(null);
-        try {
-            const res = await fetch("/app-api/integrations/freestyle/sync", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                credentials: "include",
-                body: JSON.stringify({ patientId }),
-            });
-            const data = await res.json();
-            if (res.ok) {
-                setSyncMessage({ type: "success", text: "FreeStyle CGM synced successfully" });
-            } else {
-                setSyncMessage({ type: "error", text: `Sync failed: ${data.error || "Unknown error"}` });
-            }
-        } catch (err) {
-            setSyncMessage({ type: "error", text: "Sync failed: Network error" });
-        } finally {
-            setIsSyncingLibre(false);
-        }
-    }
-
-    const renderDrivers = (drivers: Driver[]) => {
-        if (!drivers || drivers.length === 0) return <p className="text-slate-500 text-sm">No significant drivers</p>;
-        return (
-            <ul className="text-sm text-slate-500 mt-2 space-y-1">
-                {drivers.map((d, i) => (
-                    <li key={i} className="flex items-center gap-2">
-                        <span className={`font-bold ${d.direction === "up" ? "text-red-500" : "text-green-500"}`}>
-                            {d.direction === "up" ? "↑" : "↓"}
-                        </span>
-                        {d.feature.replace("delta_", "Δ ")}
-                    </li>
-                ))}
-            </ul>
-        );
-    };
-
-    return (
-        <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-12">
-                <header className="flex items-center justify-between mb-8">
-                    <div>
-                        <h1 className="text-2xl font-bold text-slate-900">Zyntra Intelligence</h1>
-                        <p className="text-slate-500 m-0">
-                            Diabetes Predictive Layer · {(session?.user as any)?.role}
-                        </p>
-                    </div>
-                    <button 
-                        aria-label="Sign out of Zyntra"
-                        className="bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg px-4 py-2 transition-colors min-h-[44px] min-w-[44px] focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
-                        onClick={() => signOut({ callbackUrl: "/login" })}
-                    >
-                        Sign Out
-                    </button>
-                </header>
-
-                <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-6 mb-6">
-                    <h2 className="text-slate-800 font-semibold text-lg mb-4">Patient</h2>
-                    <div className="flex gap-3 mb-6">
-                        <label htmlFor="patient-id" className="sr-only">Patient ID</label>
-                        <input
-                            id="patient-id"
-                            className="border border-slate-300 rounded-lg px-3 py-2 text-slate-900 bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 w-full max-w-sm min-h-[44px]"
-                            placeholder="Patient ID"
-                            value={patientId}
-                            onChange={(e) => setPatientId(e.target.value)}
-                        />
-                        <button 
-                            aria-label="Calculate Risk for this patient"
-                            className="bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg px-4 py-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 flex items-center justify-center"
-                            onClick={fetchRisk}
-                            disabled={loading || !patientId.trim()}
-                            aria-busy={loading}
-                        >
-                            {loading ? (
-                                <>
-                                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                    </svg>
-                                    Calculating risk...
-                                </>
-                            ) : "Calculate Risk"}
-                        </button>
-                    </div>
-
-                    {error && <p className="text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-6">{error}</p>}
-
-                    <div className="border-t border-slate-100 pt-6">
-                        <h2 className="text-slate-800 font-semibold text-lg mb-4">Data Sources & Integrations</h2>
-                        
-                        <div className="flex flex-wrap gap-3 items-center">
-                            <a 
-                                href="/app-api/integrations/fitbit/connect"
-                                aria-label="Connect Fitbit account"
-                                className="border border-teal-600 text-teal-600 hover:bg-teal-50 font-medium rounded-lg px-4 py-2 transition-colors min-h-[44px] min-w-[44px] inline-flex items-center justify-center focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
-                            >
-                                Connect Fitbit
-                            </a>
-
-                            <button
-                                aria-label="Sync Fitbit data for this patient"
-                                className="bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg px-4 py-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 flex items-center justify-center"
-                                onClick={handleSyncFitbit}
-                                disabled={isSyncingFitbit || !patientId.trim()}
-                                aria-busy={isSyncingFitbit}
-                            >
-                                {isSyncingFitbit ? (
-                                    <>
-                                        <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                        </svg>
-                                        Syncing...
-                                    </>
-                                ) : "Sync Fitbit"}
-                            </button>
-
-                            <button
-                                aria-label="Sync FreeStyle CGM data for this patient"
-                                className="bg-teal-600 hover:bg-teal-700 text-white font-medium rounded-lg px-4 py-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 flex items-center justify-center"
-                                onClick={handleSyncLibre}
-                                disabled={isSyncingLibre || !patientId.trim()}
-                                aria-busy={isSyncingLibre}
-                            >
-                                {isSyncingLibre ? (
-                                    <>
-                                        <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                        </svg>
-                                        Syncing...
-                                    </>
-                                ) : "Sync FreeStyle CGM"}
-                            </button>
-                        </div>
-                        
-                        {syncMessage && (
-                            <p className={`mt-4 ${syncMessage.type === "success" ? "text-green-700 bg-green-50 border border-green-200" : "text-red-700 bg-red-50 border border-red-200"} rounded-lg px-3 py-2 max-w-lg`}>
-                                {syncMessage.text}
-                            </p>
-                        )}
-                    </div>
-                </div>
-
-                {payload && (
-                    <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-4 mb-6">
-                        <strong>Disclaimer:</strong> Zyntra does not make clinical decisions. Human supervision required.
-                    </div>
-                )}
-
-                {payload && payload.usedModel === "ml" && (
-                    <>
-                        {/* PCI Visualizer */}
-                        <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-6 mb-6">
-                            <h3 className="text-slate-800 font-semibold text-lg mb-3">Physiological Coherence Index (PCI)</h3>
-                            <div className="flex items-center gap-4">
-                                <div className="flex-1 h-3 rounded-full overflow-hidden relative" style={{ background: "linear-gradient(90deg, #52c41a, #faad14, #ff4d4f, #cf1322)" }}>
-                                    <div className="absolute top-0 bottom-0 w-1 bg-white border border-black" style={{ left: `${(payload.pci ?? 0) * 100}%` }} />
-                                </div>
-                                <span className="font-bold text-xl text-slate-900 w-16 text-right">
-                                    {((payload.pci ?? 0) * 100).toFixed(1)}
-                                </span>
-                            </div>
-                            <p className="text-sm text-slate-500 mt-2">0 = High Coherence, 100 = Systemic Strain</p>
-                        </div>
-
-                        {/* 4 Cards Grid */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-4 gap-6">
-                            {/* 1. Hyper Risk */}
-                            <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-5">
-                                <h3 className="text-slate-800 font-semibold text-lg mb-4">Hyper Risk</h3>
-                                <div className="flex justify-between mb-4">
-                                    <div>
-                                        <p className="text-sm text-slate-500 mb-1">24h Horizon</p>
-                                        <p className="text-xl font-bold text-slate-900">{((payload.p_hyper_24 ?? 0) * 100).toFixed(1)}%</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-sm text-slate-500 mb-1">72h Horizon</p>
-                                        <p className="text-xl font-bold text-slate-900">{((payload.p_hyper_72 ?? 0) * 100).toFixed(1)}%</p>
-                                    </div>
-                                </div>
-                                <p className="font-semibold text-sm text-slate-900">Why this?</p>
-                                {renderDrivers(payload.drivers?.hyper_24 ?? [])}
-                            </div>
-
-                            {/* 2. Hypo Risk */}
-                            <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-5">
-                                <h3 className="text-slate-800 font-semibold text-lg mb-4">Hypo Risk</h3>
-                                <div className="flex justify-between mb-4">
-                                    <div>
-                                        <p className="text-sm text-slate-500 mb-1">12h Horizon</p>
-                                        <p className="text-xl font-bold text-slate-900">{((payload.p_hypo_12 ?? 0) * 100).toFixed(1)}%</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-sm text-slate-500 mb-1">24h Horizon</p>
-                                        <p className="text-xl font-bold text-slate-900">{((payload.p_hypo_24 ?? 0) * 100).toFixed(1)}%</p>
-                                    </div>
-                                </div>
-                                <p className="font-semibold text-sm text-slate-900">Why this?</p>
-                                {renderDrivers(payload.drivers?.hypo_12 ?? [])}
-                            </div>
-
-                            {/* 3. Global Instability */}
-                            <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-5">
-                                <h3 className="text-slate-800 font-semibold text-lg mb-4">Global Instability</h3>
-                                <div className="flex justify-between mb-4">
-                                    <div>
-                                        <p className="text-sm text-slate-500 mb-1">24h Horizon</p>
-                                        <p className="text-xl font-bold text-slate-900">{((payload.global_24 ?? 0) * 100).toFixed(1)}%</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-sm text-slate-500 mb-1">72h Horizon</p>
-                                        <p className="text-xl font-bold text-slate-900">{((payload.global_72 ?? 0) * 100).toFixed(1)}%</p>
-                                    </div>
-                                </div>
-                                <p className="font-semibold text-sm text-slate-900">Why this?</p>
-                                {renderDrivers(payload.drivers?.instability_24 ?? [])}
-                            </div>
-
-                            {/* 4. Needs Human Review */}
-                            <div className={`border rounded-xl shadow-sm p-5 ${payload.needs_human_review ? 'bg-red-50 border-red-200' : 'bg-white border-slate-200'}`}>
-                                <h3 className={`font-semibold text-lg mb-4 ${payload.needs_human_review ? 'text-red-700' : 'text-slate-800'}`}>Needs Human Review</h3>
-                                <div className="mb-4 flex items-center gap-2">
-                                    <span className={`px-3 py-1.5 rounded-full text-sm font-semibold ${payload.needs_human_review ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'}`}>
-                                        {payload.needs_human_review ? "FLAGGED" : "CLEAR"}
-                                    </span>
-                                </div>
-                                {payload.needs_human_review && payload.warning && (
-                                    <p className="text-red-700 text-sm font-semibold mt-2">
-                                        {payload.warning}
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-                    </>
-                )}
-
-                {payload && payload.usedModel === "zscore" && (
-                    <div>
-                        <h2 className="text-slate-800 font-semibold text-lg mb-4">Risk Assessment</h2>
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            {payload.riskScores?.map((rs, idx) => {
-                                const confPct = Math.round((rs.confidence ?? 1.0) * 100);
-                                let confColorClass = "bg-red-100 text-red-800";
-                                if (confPct >= 80) confColorClass = "bg-green-100 text-green-800";
-                                else if (confPct >= 50) confColorClass = "bg-amber-100 text-amber-800";
-
-                                let levelColorClass = "bg-green-100 text-green-800";
-                                if (rs.level === "high") levelColorClass = "bg-red-100 text-red-800";
-                                else if (rs.level === "medium") levelColorClass = "bg-amber-100 text-amber-800";
-
-                                const levelCapitalized = rs.level.charAt(0).toUpperCase() + rs.level.slice(1);
-
-                                return (
-                                    <div key={idx} role="region" aria-label={`Risk score for ${rs.horizonHrs}h horizon`} className="bg-white border border-slate-200 rounded-xl shadow-sm p-5 flex flex-col">
-                                        <h3 className="text-slate-500 font-medium text-xs uppercase tracking-wider mb-2">Horizon</h3>
-                                        <p className="text-2xl font-bold text-slate-900 mb-4">{rs.horizonHrs}h</p>
-
-                                        <div className="flex items-center justify-between mb-3">
-                                            <span className="text-slate-500 text-sm">Risk Level</span>
-                                            <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${levelColorClass}`}>
-                                                {levelCapitalized}
-                                            </span>
-                                        </div>
-
-                                        <div className="flex items-center justify-between mb-4">
-                                            <span className="text-slate-500 text-sm">Score</span>
-                                            <span className="text-slate-900 font-bold">{(rs.score * 100).toFixed(1)}%</span>
-                                        </div>
-
-                                        <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-100">
-                                            <span className="text-slate-500 text-sm">Model Confidence</span>
-                                            <span aria-label={`Model confidence: ${confPct}%`} className={`px-2.5 py-1 rounded-full text-xs font-semibold ${confColorClass}`}>
-                                                {confPct}%
-                                            </span>
-                                        </div>
-
-                                        <div className="mb-4 flex-grow">
-                                            <span className="text-slate-500 text-sm block mb-1">Explanation</span>
-                                            <p className="text-slate-700 text-sm leading-relaxed">{rs.explanation}</p>
-                                        </div>
-
-                                        {rs.featuresUsed && rs.featuresUsed.length > 0 && (
-                                            <details className="mb-4 group">
-                                                <summary className="text-slate-700 text-sm font-medium cursor-pointer hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded ring-offset-2">
-                                                    Features used by the model
-                                                </summary>
-                                                <ul className="mt-3 text-sm text-slate-600 list-disc pl-5 space-y-1 bg-slate-50 p-3 rounded-lg border border-slate-100">
-                                                    {rs.featuresUsed.map(f => (
-                                                        <li key={f}>{f}</li>
-                                                    ))}
-                                                </ul>
-                                            </details>
-                                        )}
-
-                                        {rs.modelVersion && (
-                                            <div className="mt-auto pt-4 border-t border-slate-100">
-                                                <span className="text-slate-400 text-xs">Model version: {rs.modelVersion}</span>
-                                            </div>
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                )}
-
-                {!payload && !error && !loading && (
-                    <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-8 text-center">
-                        <p className="text-slate-500 text-lg">
-                            Enter a patient ID and click <strong className="text-slate-700 font-semibold">Calculate Risk</strong> to see results.
-                        </p>
-                    </div>
-                )}
+          {/* ── Header ── */}
+          <header className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 sm:mb-8 gap-4">
+            <div className="flex items-center gap-3 sm:gap-4">
+              <img src="/zyntra-logo.svg" alt="Zyntra" className="h-7 sm:h-8 w-auto" />
+              <div className="border-l border-slate-200 pl-3 sm:pl-4">
+                <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+                  Triage Predictivo
+                </h1>
+                <p className="text-[10px] sm:text-xs text-slate-400 font-medium">
+                  Sistema de priorización clínica · T1D-UoM Dataset ·{" "}
+                  {(session?.user as any)?.role ?? "CLINICIAN"}
+                </p>
+              </div>
             </div>
+            <button
+              onClick={() => signOut({ callbackUrl: "/login" })}
+              className="flex items-center gap-2 bg-zyntra-navy text-white font-bold rounded-xl px-4 sm:px-5 py-2.5 text-sm hover:opacity-90 transition-all active:scale-95 self-start sm:self-auto"
+            >
+              <LogOut className="w-4 h-4" />
+              Salir
+            </button>
+          </header>
+
+          {/* ── HUD Global — 3 Impact Cards ── */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-6 sm:mb-8">
+            <HUDCard
+              label="Riesgo Alto (24-72h)"
+              value={summary.highRiskPatients}
+              accent="bg-rose-100 text-rose-600"
+              icon={<ShieldAlert className="w-5 h-5" />}
+              subtitle={`de ${summary.totalPatients} pacientes monitorizados`}
+            />
+            <HUDCard
+              label="Adherencia al Sistema"
+              value={`${summary.systemAdherence}%`}
+              accent="bg-emerald-100 text-emerald-600"
+              icon={<Activity className="w-5 h-5" />}
+              subtitle="dispositivos sincronizados activamente"
+            />
+            <HUDCard
+              label="Eventos Prevenidos"
+              value={summary.preventedEvents}
+              accent="bg-sky-100 text-sky-600"
+              icon={<Shield className="w-5 h-5" />}
+              subtitle="alertas predictivas accionadas (30d)"
+            />
+          </div>
+
+          {/* ── Triage List ── */}
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+            {/* List Header */}
+            <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Users className="w-5 h-5 text-slate-400" />
+                <h2 className="font-black text-lg text-slate-900">Lista de Triage</h2>
+              </div>
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                {sortedPatients.length} pacientes · ordenados por riesgo predictivo
+              </span>
+            </div>
+
+            {/* Patient Rows */}
+            <div className="divide-y divide-slate-50">
+              {sortedPatients.map((patient) => (
+                <button
+                  key={patient.id}
+                  onClick={() => setSelectedPatientId(patient.id)}
+                  className={`w-full px-3 sm:px-6 py-3 sm:py-4 flex items-center gap-2 sm:gap-4 transition-colors text-left group ${
+                    selectedPatientId === patient.id
+                      ? "bg-zyntra-navy/[0.03]"
+                      : "hover:bg-slate-50/80"
+                  }`}
+                >
+                  {/* Avatar */}
+                  <div
+                    className={`w-9 h-9 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-white text-xs sm:text-sm font-black flex-shrink-0 transition-transform group-hover:scale-105 ${
+                      patient.predictiveRisk.level === "critical"
+                        ? "bg-rose-500"
+                        : patient.predictiveRisk.level === "high"
+                        ? "bg-amber-500"
+                        : patient.predictiveRisk.level === "moderate"
+                        ? "bg-sky-500"
+                        : "bg-emerald-500"
+                    }`}
+                  >
+                    {patient.name.charAt(0)}
+                  </div>
+
+                  {/* Name & Meta */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="font-bold text-slate-900 text-sm truncate">{patient.name}</p>
+                      {patient.alertActive && (
+                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse flex-shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[10px] sm:text-xs text-slate-400 truncate">
+                      {patient.diabetesType} · {patient.age}a · {patient.id}
+                    </p>
+                  </div>
+
+                  {/* Glucose value + trend */}
+                  <div className="text-right flex-shrink-0 w-16 sm:w-20">
+                    <div className="flex items-center justify-end gap-1">
+                      <span
+                        className={`text-base sm:text-lg font-black ${
+                          patient.cgm.current < 70
+                            ? "text-orange-600"
+                            : patient.cgm.current > 180
+                            ? "text-amber-600"
+                            : "text-slate-900"
+                        }`}
+                      >
+                        {patient.cgm.current}
+                      </span>
+                      <TrendIcon trend={patient.cgm.trend} />
+                    </div>
+                    <p className="text-[10px] text-slate-400 font-medium">mg/dL</p>
+                  </div>
+
+                  {/* Sparkline */}
+                  <div className="flex-shrink-0 hidden sm:block">
+                    <TriageSparkline data={patient.cgm.history6h} level={patient.predictiveRisk.level} />
+                  </div>
+
+                  {/* TIR */}
+                  <div className="flex-shrink-0 w-12 sm:w-14 text-center hidden md:block">
+                    <p
+                      className={`text-sm font-black ${
+                        patient.cgm.tir24h >= 70
+                          ? "text-emerald-600"
+                          : patient.cgm.tir24h >= 50
+                          ? "text-amber-600"
+                          : "text-rose-600"
+                      }`}
+                    >
+                      {patient.cgm.tir24h}%
+                    </p>
+                    <p className="text-[9px] text-slate-400 font-bold uppercase">TIR</p>
+                  </div>
+
+                  {/* Risk Score */}
+                  <div className="flex-shrink-0">
+                    <RiskBadge level={patient.predictiveRisk.level} score={patient.predictiveRisk.score} />
+                  </div>
+
+                  {/* Chevron */}
+                  <ChevronRight className="w-4 h-4 text-slate-300 flex-shrink-0 group-hover:text-slate-500 transition-colors" />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* ── Source Attribution ── */}
+          <div className="mt-6 text-center">
+            <p className="text-[10px] text-slate-400 font-medium">
+              Datos simulados basados en{" "}
+              <span className="font-bold">T1D-UoM — University of Manchester Coordinated Diabetes Study</span>
+              {" "}· HSIL Harvard Hackathon 2026
+            </p>
+          </div>
         </div>
-    );
+      </div>
+
+      {/* ── Patient Triage Overlay (Informe de 5 min) ── */}
+      {selectedPatient && (
+        <PatientTriageOverlay
+          patient={selectedPatient}
+          onClose={() => setSelectedPatientId(null)}
+        />
+      )}
+    </>
+  );
 }

@@ -3,7 +3,12 @@
 import { useSession, signOut } from "next-auth/react";
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import type { MLPayload } from "./ClinicianDashboard";
+// MLPayload — retained for background risk engine compatibility
+interface MLPayload {
+  ok: boolean;
+  usedModel: "ml" | "zscore";
+  [key: string]: any;
+}
 import type { ZyntraOutput } from "@/server/zyntra/types";
 
 import { currentRiskProfile } from "../_lib/mockRiskData";
@@ -16,6 +21,8 @@ import { ZyntraChat } from "./ZyntraChat";
 import { ZyntraStatusCard, ZyntraHackStatus } from "./ZyntraStatusCard";
 import { ZyntraAlertOverlay } from "./ZyntraAlertOverlay";
 import { speakText } from "../_lib/voiceAssistant";
+import { CGMTraceChart } from "./CGMTraceChart";
+import { TIRDonutChart } from "./TIRDonutChart";
 
 const ZYNTRA_ALERT_THRESHOLD = 70;
 const ZYNTRA_PREVENTIVE_THRESHOLD = 60;
@@ -429,8 +436,8 @@ export function PatientDashboard() {
 
     return (
         <>
-        <div className="min-h-screen bg-slate-50 text-slate-900 pb-28">
-            <header className="px-5 py-4 flex items-center justify-between border-b border-slate-100 bg-white/80 backdrop-blur-sm sticky top-0 z-40">
+        <div className="min-h-screen bg-slate-50 text-slate-900 pb-24">
+            <header className="px-4 py-3 flex items-center justify-between border-b border-slate-100 bg-white/80 backdrop-blur-sm sticky top-0 z-40">
                 <div className="flex items-center gap-2 cursor-pointer" onClick={() => signOut({ callbackUrl: "/login" })}>
                     {/* Zyntra Logo — uses the real SVG from /public */}
                     <img src="/zyntra-logo.svg" alt="Zyntra" className="h-7 w-auto" />
@@ -446,9 +453,9 @@ export function PatientDashboard() {
 
             {/* Removed redundant alert banners — info is already in the status card */}
 
-            <div className="px-6">
+            <div className="px-3 sm:px-6">
                 {activeTab === "STATUS" && (
-                    <div className="max-w-xl mx-auto pt-6 pb-4">
+                    <div className="max-w-xl mx-auto pt-4 sm:pt-6 pb-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
                         {/* ZyntraStatusCard */}
                         {zyntraData && (
                             <div ref={statusCardRef} className="scroll-mt-6">
@@ -467,6 +474,16 @@ export function PatientDashboard() {
                                 <div className="h-32 bg-slate-100 rounded-3xl w-full" />
                             </div>
                         )}
+
+                        {/* CGM Glucose Trace Chart — real data */}
+                        <div className="mt-6 transition-all duration-500" key={`cgm-${scenario}`}>
+                            <CGMTraceChart scenario={scenario} hours={6} />
+                        </div>
+
+                        {/* TIR Donut Chart — 24h data */}
+                        <div className="mt-6 transition-all duration-500" key={`tir-${scenario}`}>
+                            <TIRDonutChart scenario={scenario} />
+                        </div>
                     </div>
                 )}
                 {activeTab === "INSIGHTS" && (
@@ -606,7 +623,7 @@ export function PatientDashboard() {
             </div>
 
             {/* Bottom Nav */}
-            <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-6 pt-4 pb-6 flex justify-between items-center z-50 rounded-t-3xl shadow-[0_-10px_40px_rgba(0,0,0,0.03)]">
+            <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-100 px-2 sm:px-6 pt-3 pb-4 sm:pb-6 flex justify-between items-center z-50 rounded-t-2xl sm:rounded-t-3xl shadow-[0_-10px_40px_rgba(0,0,0,0.03)] safe-bottom">
                 <NavIcon 
                     icon={<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />}
                     label="HOME" active={activeTab === "STATUS"} 
@@ -641,32 +658,34 @@ export function PatientDashboard() {
         </div>
 
         {/* Presenter Bar — bottom-anchored so it never overlaps chat or mic */}
-        <div className="fixed bottom-[88px] left-1/2 -translate-x-1/2 z-[80] flex items-center gap-1.5 px-2 py-2 rounded-full bg-white/80 backdrop-blur-md border border-slate-200 shadow-lg opacity-20 hover:opacity-100 transition-opacity duration-300 pointer-events-auto">
-            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500 px-3 pl-4 border-r border-slate-300">Demo tools</span>
-            <div className="flex items-center gap-1">
+        <div className="fixed bottom-[72px] sm:bottom-[88px] left-2 right-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-[80] overflow-x-auto scrollbar-none">
+          <div className="flex items-center gap-1.5 px-2 py-2 rounded-full bg-white/80 backdrop-blur-md border border-slate-200 shadow-lg opacity-30 hover:opacity-100 active:opacity-100 transition-opacity duration-300 pointer-events-auto w-max mx-auto">
+            <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-[0.15em] text-slate-500 px-2 sm:px-3 pl-3 sm:pl-4 border-r border-slate-300 whitespace-nowrap">Demo</span>
+            <div className="flex items-center gap-0.5 sm:gap-1">
                 {(['high', 'low', 'stable'] as const).map((s) => (
                     <button 
                         key={s}
                         onClick={() => setScenario(s)}
-                        className={`text-[9px] font-black uppercase tracking-widest px-3 py-1.5 rounded-full transition-all ${scenario === s ? 'bg-zyntra-navy text-white' : 'text-slate-500 hover:bg-slate-200'}`}
+                        className={`text-[9px] font-black uppercase tracking-widest px-2.5 sm:px-3 py-1.5 rounded-full transition-all whitespace-nowrap ${scenario === s ? 'bg-zyntra-navy text-white' : 'text-slate-500 hover:bg-slate-200'}`}
                     >
                         {s}
                     </button>
                 ))}
             </div>
-            <div className="w-px h-4 bg-slate-300 mx-1" />
+            <div className="w-px h-4 bg-slate-300 mx-0.5 sm:mx-1 flex-shrink-0" />
             <button 
                 onClick={() => setShowDemoAlert(true)}
-                className="text-[9px] font-black uppercase tracking-widest px-3 py-1.5 rounded-full text-slate-500 hover:bg-slate-200 hover:text-zyntra-navy"
+                className="text-[9px] font-black uppercase tracking-widest px-2.5 sm:px-3 py-1.5 rounded-full text-slate-500 hover:bg-slate-200 hover:text-zyntra-navy whitespace-nowrap"
             >
-                Simulate Alert
+                Alert
             </button>
             <button 
                 onClick={() => setVoiceAlertsEnabled(prev => !prev)}
-                className={`text-[9px] font-black uppercase tracking-widest px-3 py-1.5 rounded-full transition-all ${voiceAlertsEnabled ? 'text-teal-600 font-black' : 'text-slate-400'}`}
+                className={`text-[9px] font-black uppercase tracking-widest px-2.5 sm:px-3 py-1.5 rounded-full transition-all whitespace-nowrap ${voiceAlertsEnabled ? 'text-teal-600 font-black' : 'text-slate-400'}`}
             >
-                Voice: {voiceAlertsEnabled ? 'ON' : 'OFF'}
+                🔊{voiceAlertsEnabled ? '✓' : '✗'}
             </button>
+          </div>
         </div>
 
         {/* Zyntra Chat Modal */}
@@ -691,11 +710,11 @@ export function PatientDashboard() {
 
 function NavIcon({ icon, label, active, onClick }: { icon: React.ReactNode, label: string, active: boolean, onClick: () => void }) {
     return (
-        <button onClick={onClick} className={`flex flex-col items-center gap-1.5 transition-colors ${active ? "text-zyntra-navy" : "text-slate-400 hover:text-slate-600"}`}>
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <button onClick={onClick} className={`flex flex-col items-center gap-1 sm:gap-1.5 transition-colors min-w-0 ${active ? "text-zyntra-navy" : "text-slate-400 hover:text-slate-600"}`}>
+            <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 {icon}
             </svg>
-            <span className="text-[9px] font-bold tracking-widest">{label}</span>
+            <span className="text-[8px] sm:text-[9px] font-bold tracking-wider sm:tracking-widest">{label}</span>
         </button>
     );
 }
