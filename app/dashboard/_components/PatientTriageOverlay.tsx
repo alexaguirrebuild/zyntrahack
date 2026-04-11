@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState, useRef, useEffect, useCallback } from "react";
 import {
   X,
   Heart,
@@ -15,6 +15,8 @@ import {
   Zap,
   Clock,
   BarChart3,
+  MessageSquare,
+  Send,
 } from "lucide-react";
 import {
   AreaChart,
@@ -564,12 +566,193 @@ export function PatientTriageOverlay({ patient, onClose }: PatientTriageOverlayP
             </div>
           </section>
 
+          {/* ═══ SECTION D: Co-Piloto Clínico (Gemini · Multi-Agent) ═══ */}
+          <section>
+            <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-3 flex items-center gap-2">
+              <MessageSquare className="w-4 h-4" />
+              D · Co-Piloto Clínico (Zyntra-Med)
+            </h3>
+            <ClinicalChat patient={patient} />
+          </section>
+
           {/* ── Disclaimer ── */}
           <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-3 sm:p-4 text-xs sm:text-sm font-medium">
             <strong>Disclaimer:</strong> Zyntra es una herramienta de apoyo clínico predictivo. No sustituye el
             juicio médico profesional. Supervisión humana requerida.
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+/* ═══ CLINICAL CHAT COMPONENT ════════════════════════════════════════ */
+
+type ChatMsg = { role: "user" | "model"; text: string };
+
+function ClinicalChat({ patient }: { patient: TriagePatient }) {
+  const initialMsg: ChatMsg = {
+    role: "model",
+    text: `Hola Dr. He analizado los datos de **${patient.name}**. Su riesgo actual del **${patient.predictiveRisk.score}/100** (${patient.predictiveRisk.level}) está correlacionado con una deuda de sueño de **${patient.sleep.durationHours}h** combinada con la actividad *${patient.activity.lastSessionType}* reciente. Horizonte de riesgo: ${patient.predictiveRisk.horizon}. ¿En qué te puedo ayudar?`,
+  };
+
+  const [messages, setMessages] = useState<ChatMsg[]>([initialMsg]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to the latest message
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
+
+  const sendMessage = useCallback(async () => {
+    const text = input.trim();
+    if (!text || loading) return;
+
+    const userMsg: ChatMsg = { role: "user", text };
+    const next = [...messages, userMsg];
+    setMessages(next);
+    setInput("");
+    setLoading(true);
+    setError(null);
+
+    try {
+      // History excludes the initial greeting (it lives in the system prompt)
+      const history = next.slice(1).map((m) => ({ role: m.role, text: m.text }));
+
+      const res = await fetch("/api/zyntra/copilot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, patient, history }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.error ?? "Error del servidor");
+
+      setMessages((prev) => [...prev, { role: "model", text: data.reply }]);
+    } catch (err: any) {
+      setError(err.message ?? "No se pudo conectar con Zyntra-Med.");
+    } finally {
+      setLoading(false);
+    }
+  }, [input, loading, messages, patient]);
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  };
+
+  // Simple bold/italic markdown renderer (no extra lib needed)
+  function renderText(text: string) {
+    const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith("**") && part.endsWith("**"))
+        return <strong key={i}>{part.slice(2, -2)}</strong>;
+      if (part.startsWith("*") && part.endsWith("*"))
+        return <em key={i}>{part.slice(1, -1)}</em>;
+      return <span key={i}>{part}</span>;
+    });
+  }
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col shadow-sm">
+      {/* Header */}
+      <div className="bg-slate-50 border-b border-slate-100 p-3 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className={`w-2 h-2 rounded-full ${loading ? "bg-amber-400 animate-pulse" : "bg-emerald-500 animate-pulse"}`} />
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+            {loading ? "Zyntra procesando..." : "Zyntra-Med Activo"}
+          </span>
+        </div>
+        <span className="text-[9px] font-bold text-slate-400 uppercase bg-slate-200/50 px-2 py-0.5 rounded-full">
+          Gemini · Multi-Agent
+        </span>
+      </div>
+
+      {/* Messages */}
+      <div className="p-4 space-y-3 max-h-72 overflow-y-auto no-scrollbar">
+        {messages.map((msg, i) => (
+          <div
+            key={i}
+            className={`flex gap-2.5 ${
+              msg.role === "user" ? "flex-row-reverse" : "flex-row"
+            }`}
+          >
+            {/* Avatar */}
+            <div
+              className={`w-7 h-7 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 text-white text-[10px] font-black ${
+                msg.role === "model"
+                  ? "bg-gradient-to-br from-sky-500 to-indigo-600"
+                  : "bg-gradient-to-br from-slate-600 to-slate-800"
+              }`}
+            >
+              {msg.role === "model" ? <Brain className="w-3.5 h-3.5" /> : "Dr"}
+            </div>
+
+            {/* Bubble */}
+            <div
+              className={`rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed max-w-[85%] ${
+                msg.role === "model"
+                  ? "bg-slate-50 border border-slate-100 rounded-tl-none text-slate-700"
+                  : "bg-sky-500 text-white rounded-tr-none"
+              }`}
+            >
+              {renderText(msg.text)}
+            </div>
+          </div>
+        ))}
+
+        {/* Loading bubble */}
+        {loading && (
+          <div className="flex gap-2.5 flex-row">
+            <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center flex-shrink-0">
+              <Brain className="w-3.5 h-3.5 text-white" />
+            </div>
+            <div className="bg-slate-50 border border-slate-100 rounded-2xl rounded-tl-none px-4 py-3 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-bounce" style={{ animationDelay: "0ms" }} />
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-bounce" style={{ animationDelay: "150ms" }} />
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-bounce" style={{ animationDelay: "300ms" }} />
+            </div>
+          </div>
+        )}
+
+        {/* Error */}
+        {error && (
+          <div className="text-xs text-rose-500 bg-rose-50 border border-rose-200 rounded-xl p-2.5">
+            ⚠️ {error}
+          </div>
+        )}
+
+        <div ref={bottomRef} />
+      </div>
+
+      {/* Input */}
+      <div className="px-3 pb-3 pt-1 border-t border-slate-100">
+        <div className="relative">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Pregunta a Zyntra sobre este paciente..."
+            disabled={loading}
+            className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-4 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-all placeholder:text-slate-400 disabled:opacity-60"
+          />
+          <button
+            onClick={sendMessage}
+            disabled={loading || !input.trim()}
+            className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 bg-sky-500 text-white rounded-lg flex items-center justify-center hover:bg-sky-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Send className="w-3.5 h-3.5 -ml-0.5" />
+          </button>
+        </div>
+        <p className="text-[9px] text-center text-slate-400 font-medium mt-2">
+          Zyntra-Med · Gemini 2.5 Flash · Las sugerencias clínicas requieren revisión humana.
+        </p>
       </div>
     </div>
   );
