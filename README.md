@@ -1,26 +1,80 @@
-# Zyntra – Adaptive Metabolic Intelligence Layer
+<img src=".github/assets/banner.png" alt="Zyntra: predictive metabolic intelligence for type 1 diabetes. HSIL Harvard Hackathon 2026, Madrid Hub." width="100%">
 
-A secure infrastructure layer that ingests metabolic + wearable signals, stores them with consent gating, computes baseline statistics and 24/48/72-hour risk scores, and exposes API endpoints plus a minimal dashboard.
+<div align="center">
 
-## Tech Stack
+[![HSIL Harvard Hackathon 2026](https://img.shields.io/badge/HSIL%20Harvard%20Hackathon-2026%20%C2%B7%20Madrid%20Hub-67F1DC?style=for-the-badge&labelColor=0A1424)](#team)
+[![Next.js 14](https://img.shields.io/badge/Next.js-14-67F1DC?style=for-the-badge&logo=nextdotjs&logoColor=white&labelColor=0A1424)](https://nextjs.org)
+[![Prisma](https://img.shields.io/badge/Prisma-Postgres-67F1DC?style=for-the-badge&logo=prisma&logoColor=white&labelColor=0A1424)](https://www.prisma.io)
+[![License MIT](https://img.shields.io/badge/License-MIT-67F1DC?style=for-the-badge&labelColor=0A1424)](LICENSE)
 
-| Layer | Technology |
-|-------|-----------|
-| Framework | Next.js 14 (App Router) |
-| Language | TypeScript |
-| ORM | Prisma + PostgreSQL |
-| Auth | NextAuth (Credentials provider, JWT) |
-| Validation | Zod |
-| Encryption | libsodium-wrappers (secretbox) |
-| Tests | Vitest |
+</div>
 
-## Security Features
+---
 
-- **RBAC** – Role-based access control (ADMIN, CLINICIAN, PATIENT, SERVICE)
-- **Consent Gating** – Ingest checks latest active consent per patient
-- **Field-Level Encryption** – Sensitive signal values encrypted at rest via libsodium secretbox
-- **Rate Limiting** – In-memory per IP+route (60 req/min)
-- **Audit Logging** – Every ingestion and risk computation is logged
+A person with type 1 diabetes decides insulin, food and exercise all day with a glucose reading that only tells them where they are **now**.
+
+**Zyntra is the layer that tells them where they are going.** It ingests continuous glucose and wearable signals behind consent gating, keeps a personal baseline and forecasts hypo and hyper risk 12 to 72 hours ahead, with a coach that explains it in plain words and can say it out loud.
+
+```
+  ● FreeStyle Libre + Fitbit  →  /api/ingest  (consent check · field-level encryption · audit log)
+  │
+  ● DataAgent    cleans and windows the signals against the patient baseline
+  │
+  ● RiskAgent    runs 8 trained models: hypo 12/24 h · hyper 24/72 h · instability · time-in-range drop
+  │
+  ● CoachAgent   turns the scores into one clear action
+  │
+  ✓ Dashboard card · chat with voice input · spoken alert (ElevenLabs) · lock-screen alert
+```
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Sources["Wearables"]
+        L["FreeStyle Libre<br/>via LibreLinkUp"]
+        F["Fitbit<br/>sleep and activity"]
+    end
+    subgraph Core["Zyntra core"]
+        I["/api/ingest<br/>consent gate · encryption · audit"]
+        B[("Baseline<br/>per patient")]
+        DA["DataAgent"]
+        RA["RiskAgent<br/>8 ML models"]
+        CA["CoachAgent"]
+    end
+    subgraph Out["Patient and clinician"]
+        D["Dashboard + chat"]
+        V["Spoken alert"]
+        C["Clinician view (RBAC)"]
+    end
+    L --> I
+    F --> I
+    I --> DA
+    DA <--> B
+    DA --> RA --> CA
+    CA --> D
+    CA --> V
+    RA --> C
+```
+
+| Risk model | Horizon |
+|---|---|
+| Hypoglycaemia | 12 h · 24 h |
+| Hyperglycaemia | 24 h · 72 h |
+| Glycaemic instability | 24 h · 72 h |
+| Time-in-range drop | 24 h · 72 h |
+
+Models live in [`ml/models/`](ml/models) and are trained with [`ml/train_logreg.py`](ml/train_logreg.py) on a synthetic T1DM dataset built from published Ohio T1DM statistics ([`ml/generate_synthetic.py`](ml/generate_synthetic.py)), while access to real clinical data is pending. They are a hackathon prototype, not a medical device.
+
+## Security by design
+
+| Control | How |
+|---|---|
+| **RBAC** | Roles ADMIN, CLINICIAN, PATIENT and SERVICE |
+| **Consent gating** | Ingest checks the latest active consent of each patient |
+| **Field-level encryption** | Sensitive signal values encrypted at rest with libsodium secretbox |
+| **Rate limiting** | Per IP and route, 60 requests per minute |
+| **Audit log** | Every ingestion and every risk computation is recorded |
 
 ## Quick Start
 
@@ -179,6 +233,16 @@ zyntra/
   .env.example
 ```
 
+## Data
+
+The demo files in `data/raw/demo/` come from **T1D-UOM, a longitudinal multimodal dataset of type 1 diabetes** (Alsuhaymi et al., University of Manchester, 2025), published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). DOI: [10.5281/zenodo.15806142](https://doi.org/10.5281/zenodo.15806142).
+
+No real patient account, token or credential is stored in this repository. Local databases (`prisma/*.db`) are ignored by git.
+
+## Team
+
+Team project built at the **HSIL Harvard Hackathon 2026, Madrid Hub** (10-11 April 2026), with [Alex Aguirre](https://github.com/alexaguirrebuild) in the team.
+
 ## License
 
-Private – Harvard Project
+MIT. See [LICENSE](LICENSE).
